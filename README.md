@@ -1,4 +1,4 @@
-# CustomBadges
+# myCustomBadges
 
 A local-only [Vencord](https://vencord.dev/) user plugin that lets you add, customize, reorder, hide, and preview your own badges on your Discord profile and inside the **Badge Directory**.
 
@@ -33,3 +33,4 @@ To add **CustomBadges** as a custom user plugin:
 ## Notes
 
 - Because everything is stored locally in plugin settings, clearing your Vencord data or switching clients will reset your custom list unless you back it up.
+- Badges are visible ONLY to you. Badges are NOT added to your official account. 
