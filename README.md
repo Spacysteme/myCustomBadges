@@ -19,9 +19,9 @@ To add **CustomBadges** as a custom user plugin:
 
 1. Clone or download the Vencord source code and set up your local build environment according to the Vencord docs.
 2. Create a `userplugins` directory at the root of Vencord (if it does not already exist).
-3. Place this plugin folder inside `src/userplugins/customBadges/` (containing `index.tsx`, `settings.tsx`, `types/`, and `modules/`).
+3. Place this plugin folder inside `src/userplugins/myCustomBadges/` (containing `index.tsx`, `settings.tsx`, `types/`, and `modules/`).
 4. Rebuild Vencord (`pnpm build` or your package manager's build script).
-5. Restart Discord (or reload with `Ctrl+R` / `Cmd+R`).
+5. Discord restarts automatically (or reload manually with `Ctrl+R` / `Cmd+R`).
 6. Open **Settings → Vencord → Plugins**, search for **CustomBadges**, enable it, and click **Manage my badges**.
 
 ## Usage
