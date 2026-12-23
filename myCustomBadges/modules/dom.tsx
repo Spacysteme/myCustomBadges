@@ -47,6 +47,10 @@ function mergeOrder(nativeCount: number, customs: LocalBadge[]): MergedItem[] {
 const tileSignature = (b: LocalBadge) =>
     `${b.id}:${b.hidden ? 1 : 0}:${b.name}:${b.icon.length}:${b.icon.slice(-16)}`;
 
+function getUniqueBadges(): LocalBadge[] {
+    return Array.from(new Map(readBadges().map(b => [b.id, b])).values());
+}
+
 function extractContainerUserId(container: Element | null): string | null {
     if (!container) return null;
 
@@ -81,7 +85,7 @@ function onDocumentClick(e: MouseEvent) {
     const target = e.target as Element | null;
     const el = target?.closest?.("[data-vc-cb]") ?? target?.closest?.("a")?.querySelector("[data-vc-cb]") ?? null;
     const id = el?.getAttribute("data-vc-cb");
-    const badge = id ? readBadges().find(b => b.id === id) : undefined;
+    const badge = id ? getUniqueBadges().find(b => b.id === id) : undefined;
     if (badge?.link) {
         e.preventDefault();
         e.stopPropagation();
@@ -170,7 +174,7 @@ function syncRarityPill(group: Element) {
     const title = readBadgeTitle(group);
     const badge = hasNativePill || !title
         ? undefined
-        : readBadges().find(b => b.rarity && (title === b.name.trim().toLowerCase() || title.endsWith(b.name.trim().toLowerCase())));
+        : getUniqueBadges().find(b => b.rarity && (title === b.name.trim().toLowerCase() || title.endsWith(b.name.trim().toLowerCase())));
 
     if (!badge?.rarity) return void existing?.remove();
     if (existing?.getAttribute("data-vc-cb-rarity-seg") === badge.rarity) return;
@@ -197,7 +201,7 @@ const visibleTiles = (grid: Element) =>
     Array.from(grid.children).filter(el => /dragTarget_/.test((el as HTMLElement).className)) as HTMLElement[];
 
 function openBadgeMenu(ev: MouseEvent, id: string) {
-    const badge = readBadges().find(b => b.id === id);
+    const badge = getUniqueBadges().find(b => b.id === id);
     if (!badge) return;
     const grid = (ev.target as Element | null)?.closest?.('[class*="badgeGrid_"]');
     const tiles = grid && !badge.hidden ? visibleTiles(grid) : [];
@@ -411,7 +415,7 @@ function commitPopoutOrder(grid: HTMLElement, target: HTMLElement | null) {
         else natives++;
     }
 
-    const list = readBadges();
+    const list = getUniqueBadges();
     const byId = new Map(list.map(b => [b.id, b]));
     const slots = list.map((b, i) => (b.hidden ? -1 : i)).filter(i => i >= 0);
     placed.forEach((p, k) => {
@@ -470,13 +474,18 @@ function bindGridDnd(grid: HTMLElement) {
 function syncGridItems(grid: HTMLElement, badges: LocalBadge[], build: (b: LocalBadge) => HTMLElement, isVisible: (el: HTMLElement) => boolean) {
     const isOurs = (el: Element) => el.hasAttribute("data-vc-cb-id");
     const byId = new Map<string, HTMLElement>();
+    const seenIds = new Set<string>();
 
     for (const el of Array.from(grid.children) as HTMLElement[]) {
         const id = el.getAttribute("data-vc-cb-id");
         if (!id) continue;
         const badge = badges.find(b => b.id === id);
-        if (!badge || el.getAttribute("data-vc-cb-sig") !== tileSignature(badge)) el.remove();
-        else byId.set(id, el);
+        if (!badge || el.getAttribute("data-vc-cb-sig") !== tileSignature(badge) || seenIds.has(id)) {
+            el.remove();
+        } else {
+            seenIds.add(id);
+            byId.set(id, el);
+        }
     }
     for (const badge of badges) if (!byId.has(badge.id)) byId.set(badge.id, build(badge));
     byId.forEach(el => { if (!el.isConnected) grid.appendChild(el); });
@@ -504,7 +513,7 @@ function syncPopoutGrid(grid: HTMLElement) {
     const gridClass = Array.from(grid.classList).find(cn => cn.startsWith("badgeGrid_"));
     if (!gridClass) return;
     const c = (name: string) => `${name}${gridClass.slice("badgeGrid".length)}`;
-    const badges = readBadges();
+    const badges = getUniqueBadges();
 
     const directoryDialog = grid.closest('[role="dialog"][aria-label="Badge Directory"]');
     if (directoryDialog) {
@@ -524,7 +533,16 @@ function syncPopoutGrid(grid: HTMLElement) {
                 }
             }, true);
         }
-        syncGridItems(grid, badges, b => buildDirectoryTile(b, c, directoryDialog), () => true);
+
+        const nativeLabels = new Set(
+            Array.from(grid.children)
+                .filter(el => !el.hasAttribute("data-vc-cb-id"))
+                .map(el => (el.getAttribute("aria-label") ?? "").trim().toLowerCase())
+                .filter(Boolean)
+        );
+        const missingBadges = badges.filter(b => !nativeLabels.has(b.name.trim().toLowerCase()));
+
+        syncGridItems(grid, missingBadges, b => buildDirectoryTile(b, c, directoryDialog), () => true);
         return;
     }
 
@@ -542,17 +560,30 @@ function syncPopoutGrid(grid: HTMLElement) {
 function syncProfileRow(row: Element) {
     const kids = Array.from(row.children) as HTMLElement[];
     const pairs: { a: HTMLElement; span: HTMLElement | null; id?: string; }[] = [];
-    kids.forEach((el, i) => {
-        if (el.tagName !== "A" || !/anchor_/.test(el.className)) return;
+    const seenCustomIds = new Set<string>();
+
+    for (let i = 0; i < kids.length; i++) {
+        const el = kids[i];
+        if (el.tagName !== "A" || !/anchor_/.test(el.className)) continue;
         const next = kids[i + 1];
         const span = next && next.tagName === "SPAN" && /hiddenVisually/.test(next.className) ? next : null;
-        pairs.push({ a: el, span, id: el.querySelector("img[data-vc-cb]")?.getAttribute("data-vc-cb") ?? undefined });
-    });
+        const id = el.querySelector("img[data-vc-cb]")?.getAttribute("data-vc-cb") ?? undefined;
+
+        if (id) {
+            if (seenCustomIds.has(id)) {
+                el.remove();
+                span?.remove();
+                continue;
+            }
+            seenCustomIds.add(id);
+        }
+        pairs.push({ a: el, span, id });
+    }
 
     setRowWindow(row.querySelector('[class*="overflowSlot_"]') ? Math.max(pairs.length, 1) : Infinity);
     const natives = pairs.filter(p => !p.id);
     const customById = new Map(pairs.filter(p => p.id).map(p => [p.id!, p]));
-    const visible = readBadges().filter(b => !b.hidden && customById.has(b.id));
+    const visible = getUniqueBadges().filter(b => !b.hidden && customById.has(b.id));
     const desired = mergeOrder(natives.length, visible).map(item =>
         item.kind === "native" ? natives[item.index] : customById.get(item.badge.id)!
     );
