@@ -1,4 +1,4 @@
-import { ContextMenuApi, Menu, React } from "@webpack/common";
+import { ContextMenuApi, Menu, React, UserStore } from "@webpack/common";
 
 import { LocalBadge, Rarity } from "../types";
 import { setRowWindow } from "./badges";
@@ -47,6 +47,36 @@ function mergeOrder(nativeCount: number, customs: LocalBadge[]): MergedItem[] {
 const tileSignature = (b: LocalBadge) =>
     `${b.id}:${b.hidden ? 1 : 0}:${b.name}:${b.icon.length}:${b.icon.slice(-16)}`;
 
+function extractContainerUserId(container: Element | null): string | null {
+    if (!container) return null;
+
+    const directId =
+        container.getAttribute("data-user-id")
+        ?? container.querySelector<HTMLElement>("[data-user-id]")?.getAttribute("data-user-id");
+    if (directId) return directId;
+
+    const userHref = container.querySelector<HTMLAnchorElement>('a[href*="/users/"]')?.getAttribute("href");
+    const userMatch = userHref?.match(/\/users\/(\d+)/);
+    if (userMatch?.[1]) return userMatch[1];
+
+    const avatarSrc = container.querySelector<HTMLImageElement>('img[src*="/avatars/"]')?.src;
+    const avatarMatch = avatarSrc?.match(/\/avatars\/(\d+)\//);
+    if (avatarMatch?.[1]) return avatarMatch[1];
+
+    return null;
+}
+
+function isAllowedContainer(container: Element | null): boolean {
+    const currentId = UserStore.getCurrentUser()?.id;
+    const foundId = extractContainerUserId(container);
+    if (!currentId || !foundId) return true;
+    return foundId === currentId;
+}
+
+function clearCustomTiles(grid: Element) {
+    grid.querySelectorAll("[data-vc-cb-id]").forEach(el => el.remove());
+}
+
 function onDocumentClick(e: MouseEvent) {
     const target = e.target as Element | null;
     const el = target?.closest?.("[data-vc-cb]") ?? target?.closest?.("a")?.querySelector("[data-vc-cb]") ?? null;
@@ -61,6 +91,9 @@ function onDocumentClick(e: MouseEvent) {
 
 function injectFooterButton(footer: Element) {
     if (footer.querySelector("[data-vc-cb-slot]")) return;
+    const dialog = footer.closest('[role="dialog"][aria-label="Badge Directory"]');
+    if (dialog && !isAllowedContainer(dialog)) return;
+
     const slot = elt("div");
     slot.setAttribute("data-vc-cb-slot", "");
     const native = footer.querySelector("button");
@@ -124,6 +157,12 @@ function readBadgeTitle(group: Element): string {
 
 function syncRarityPill(group: Element) {
     if (group.closest("[data-vc-cb-dir-preview]")) return;
+    const container = group.closest('[role="dialog"]');
+    if (container && !isAllowedContainer(container)) {
+        group.querySelector("[data-vc-cb-rarity-seg]")?.remove();
+        return;
+    }
+
     const line = group.querySelector('[class*="badgeAccessoryLine_"]');
     if (!line) return;
     const existing = line.querySelector<HTMLElement>("[data-vc-cb-rarity-seg]");
@@ -313,7 +352,7 @@ function applyDirectoryDetails(dialog: Element, badge: LocalBadge) {
     identity.appendChild(titleGroup);
 
     const details = elt("div", "badgeDetails_RXxYOV");
-    details.appendChild(buildDescriptionCard(T.customBadge));
+    details.appendChild(buildDescriptionCard(badge.description ?? T.customBadge));
     if (badge.link) details.appendChild(buildDescriptionCard(badge.link, badge.link));
 
     const info = elt("div", "badgeInfo_RXxYOV");
@@ -469,6 +508,12 @@ function syncPopoutGrid(grid: HTMLElement) {
 
     const directoryDialog = grid.closest('[role="dialog"][aria-label="Badge Directory"]');
     if (directoryDialog) {
+        if (!isAllowedContainer(directoryDialog)) {
+            clearCustomTiles(grid);
+            hideDirectoryPreview(directoryDialog);
+            return;
+        }
+
         if (!directoryDialog.hasAttribute("data-vc-cb-dir-bound")) {
             directoryDialog.setAttribute("data-vc-cb-dir-bound", "");
             directoryDialog.addEventListener("click", ev => {
@@ -483,7 +528,13 @@ function syncPopoutGrid(grid: HTMLElement) {
         return;
     }
 
-    if (!grid.closest('[role="dialog"][class*="popout_"]')) return;
+    const popoutDialog = grid.closest('[role="dialog"][class*="popout_"]');
+    if (!popoutDialog) return;
+    if (!isAllowedContainer(popoutDialog)) {
+        clearCustomTiles(grid);
+        return;
+    }
+
     bindGridDnd(grid);
     syncGridItems(grid, badges, b => buildCustomTile(b, c), el => /dragTarget_/.test(el.className));
 }
